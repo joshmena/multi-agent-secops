@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "multi-agent-secops"
+version = "1.0.0"
+description = "Multi-agent system for security incident investigation"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "Josh Mena", email = "josh.mena@proton.me"}]
+keywords = ["ai-security", "multi-agent", "llm", "secops", "investigation"]
+
+dependencies = [
+    "anthropic>=0.40.0",
+    "pyyaml>=6.0",
+]

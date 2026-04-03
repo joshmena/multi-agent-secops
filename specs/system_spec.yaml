@@ -1,0 +1,170 @@
+# Multi-Agent Security Operations System Specification
+# ====================================================
+# Defines the architecture for a planner agent that coordinates
+# specialized sub-agents for security investigation workflows.
+#
+# Skill demonstrated: Multi-Agent Decomposition & Delegation (Skill 3)
+# "Fundamentally, the skill of working with multiple agents is the
+# skill of decomposing tasks and delegating."
+
+system:
+  name: multi-agent-secops
+  version: "1.0.0"
+  purpose: >
+    Investigate security incidents by decomposing the investigation into
+    subtasks, delegating to specialized agents, and synthesizing results
+    into an actionable investigation report.
+
+# ============================================================
+# AGENT ARCHITECTURE
+# ============================================================
+agents:
+  planner:
+    role: >
+      Receives a security incident and decomposes it into an ordered
+      list of investigation subtasks. Assigns each subtask to the
+      appropriate specialist agent. Synthesizes results into a final
+      investigation report.
+    model: claude-sonnet-4-20250514
+    max_tokens: 4096
+    responsibilities:
+      - Decompose incident into investigation subtasks
+      - Determine subtask ordering and dependencies
+      - Assign subtasks to specialist agents
+      - Track task completion status
+      - Synthesize findings into final report
+      - Identify gaps requiring human investigation
+    constraints:
+      - Maximum 6 subtasks per investigation
+      - Must not skip the policy check step
+      - Must produce a final synthesis even if subtasks fail
+
+  log_analyzer:
+    role: >
+      Analyzes log data related to a security incident. Extracts
+      IOCs, timelines, and anomalous patterns from raw log entries.
+    model: claude-haiku-4-5-20251001
+    max_tokens: 2048
+    input: log entries (structured or raw text)
+    output:
+      timeline: list  # Chronological event sequence
+      iocs: list      # Extracted indicators of compromise
+      anomalies: list # Detected anomalous patterns
+      confidence: float
+      summary: string
+
+  policy_checker:
+    role: >
+      Checks incident details against the organization's security
+      policies and compliance requirements. Identifies violations
+      and relevant policy references.
+    model: claude-haiku-4-5-20251001
+    max_tokens: 2048
+    input: incident details + policy context (from knowledge base)
+    output:
+      violations: list       # Policy violations found
+      relevant_policies: list # Applicable policy references
+      compliance_impact: string
+      remediation_required: boolean
+      summary: string
+
+  report_generator:
+    role: >
+      Produces a structured investigation report from the planner's
+      synthesis and all sub-agent findings.
+    model: claude-sonnet-4-20250514
+    max_tokens: 4096
+    input: planner synthesis + all sub-agent outputs
+    output:
+      executive_summary: string
+      timeline: list
+      findings: list
+      severity_assessment: string
+      recommended_actions: list
+      evidence_references: list
+
+# ============================================================
+# CONTEXT ARCHITECTURE
+# ============================================================
+context:
+  persistent:
+    description: >
+      Always available to all agents. Loaded at system initialization.
+    contents:
+      - security_policies      # Company security policy documents
+      - compliance_frameworks   # SOC 2, NIST, ISO 27001 mappings
+      - escalation_procedures  # Who to contact, when, how
+      - asset_inventory        # Known systems and their classifications
+
+  per_investigation:
+    description: >
+      Loaded fresh for each investigation. Scoped to the incident.
+    contents:
+      - incident_details       # The triggering event
+      - related_logs          # Log data relevant to the incident
+      - historical_incidents   # Similar past incidents (if any)
+      - agent_outputs         # Results from each sub-agent (accumulated)
+
+  retrieval:
+    strategy: semantic_search
+    chunk_size: 512
+    overlap: 64
+    top_k: 5
+    reranking: true
+    description: >
+      Policies and procedures are chunked and embedded for semantic
+      retrieval. When an agent needs policy context, it queries the
+      knowledge base with the incident details and gets the most
+      relevant policy sections.
+
+# ============================================================
+# WORKFLOW
+# ============================================================
+workflow:
+  steps:
+    - name: receive_incident
+      agent: planner
+      action: Analyze incident and produce investigation plan
+
+    - name: analyze_logs
+      agent: log_analyzer
+      action: Extract timeline, IOCs, and anomalies from logs
+      depends_on: [receive_incident]
+
+    - name: check_policies
+      agent: policy_checker
+      action: Check findings against security policies
+      depends_on: [analyze_logs]
+      context_required: [security_policies, compliance_frameworks]
+
+    - name: synthesize
+      agent: planner
+      action: Combine all findings into coherent narrative
+      depends_on: [analyze_logs, check_policies]
+
+    - name: generate_report
+      agent: report_generator
+      action: Produce final investigation report
+      depends_on: [synthesize]
+
+  error_handling:
+    - condition: sub_agent_failure
+      action: >
+        Log the failure, mark the subtask as failed, continue with
+        remaining subtasks. Note the gap in the final report.
+    - condition: all_subtasks_failed
+      action: >
+        Escalate to human investigator with whatever partial
+        findings are available.
+
+# ============================================================
+# GUARDRAILS
+# ============================================================
+guardrails:
+  - "Planner must NOT skip the policy_checker step"
+  - "No agent may access external systems or make network calls"
+  - "Report must NOT include specific remediation commands (scope boundary)"
+  - "All agent outputs must include confidence scores"
+  - "If any agent confidence is below 0.5, flag for human review"
+  - "Total investigation must complete within 10 agent calls"
+  - "Each sub-agent receives ONLY the context it needs (least privilege)"
